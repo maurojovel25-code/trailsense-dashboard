@@ -4,88 +4,27 @@ import plotly.express as px
 from sqlalchemy import create_engine, text
 from streamlit_autorefresh import st_autorefresh
 
-# ============================================================
-# TRAILSENSE
-# ESP32 -> MQTT -> EMQX -> EMQX Tables -> Streamlit
-# ============================================================
+# =========================================================
+# CONFIGURACIÓN
+# =========================================================
 
 st.set_page_config(
-    page_title="TRAILSENSE",
+    page_title="TRAILSENSE Dashboard",
     page_icon="🌿",
     layout="wide",
-    initial_sidebar_state="collapsed",
 )
 
-# Actualización automática cada 10 segundos
+# Actualizar cada 10 segundos
 st_autorefresh(interval=10000, key="trailsense_refresh")
 
 
-# ============================================================
-# ESTILOS
-# ============================================================
-
-st.markdown("""
-<style>
-.block-container {
-    padding-top: 2rem;
-    padding-bottom: 3rem;
-    max-width: 1500px;
-}
-
-.hero {
-    padding: 1.5rem;
-    border-radius: 18px;
-    background: linear-gradient(135deg, #10251a, #17472d);
-    border: 1px solid rgba(80,190,120,.25);
-    margin-bottom: 1rem;
-}
-
-.hero h1 {
-    margin: 0;
-    font-size: 2.5rem;
-}
-
-.hero p {
-    margin: .4rem 0 0;
-    color: #b9c8c0;
-}
-
-.event-card {
-    padding: 1.35rem 1.5rem;
-    border-radius: 18px;
-    background: #111821;
-    border: 1px solid #293541;
-    border-left: 6px solid #2ecc71;
-    margin: .5rem 0 1.2rem;
-}
-
-.event-card.warning {
-    border-left-color: #f1c40f;
-}
-
-.event-card.danger {
-    border-left-color: #e74c3c;
-}
-
-.event-title {
-    font-size: 1.5rem;
-    font-weight: 700;
-}
-
-.event-subtitle {
-    color: #aebbc5;
-    margin-top: .3rem;
-}
-</style>
-""", unsafe_allow_html=True)
-
-
-# ============================================================
+# =========================================================
 # CONEXIÓN A EMQX TABLES
-# ============================================================
+# =========================================================
 
 @st.cache_resource
 def get_engine():
+
     cfg = st.secrets["database"]
 
     url = (
@@ -105,6 +44,7 @@ def get_engine():
 
 @st.cache_data(ttl=5)
 def load_data():
+
     engine = get_engine()
 
     query = text("""
@@ -131,6 +71,7 @@ def load_data():
     if df.empty:
         return df
 
+    # Timestamp de EMQX Tables
     df["fecha"] = pd.to_datetime(
         df["timestamp"],
         unit="ms",
@@ -150,7 +91,9 @@ def load_data():
     ]
 
     for col in numeric_columns:
+
         if col in df.columns:
+
             df[col] = pd.to_numeric(
                 df[col],
                 errors="coerce"
@@ -159,61 +102,151 @@ def load_data():
     return df.sort_values("fecha").reset_index(drop=True)
 
 
-def number(value, default=0.0):
+# =========================================================
+# FUNCIONES DE INTERPRETACIÓN
+# =========================================================
+
+def numero(valor, defecto=0.0):
+
     try:
-        if pd.isna(value):
-            return default
-        return float(value)
-    except Exception:
-        return default
+
+        if pd.isna(valor):
+            return defecto
+
+        return float(valor)
+
+    except:
+
+        return defecto
 
 
-# ============================================================
-# ENCABEZADO
-# ============================================================
+def calcular_actividad(temperatura):
 
-st.markdown("""
-<div class="hero">
-    <h1>🌿 TRAILSENSE</h1>
-    <p>Percepción y monitoreo inteligente de entornos naturales</p>
-</div>
-""", unsafe_allow_html=True)
+    """
+    Mapeo de temperatura detectada a actividad.
+
+    <= 30 °C  = 0%
+    30-41 °C  = 0-100%
+    >= 41 °C  = 100%
+    """
+
+    if temperatura <= 30:
+
+        return 0.0
+
+    if temperatura >= 41:
+
+        return 100.0
+
+    actividad = (
+        (temperatura - 30) / 11
+    ) * 100
+
+    return max(
+        0,
+        min(100, actividad)
+    )
 
 
-# ============================================================
+def interpretar_temperatura(temperatura):
+
+    if temperatura < 25:
+
+        return (
+            "❄️ Objeto o superficie muy fría",
+            "fria"
+        )
+
+    elif temperatura < 30:
+
+        return (
+            "🧊 Superficie u objeto frío",
+            "fria"
+        )
+
+    elif temperatura < 33:
+
+        return (
+            "🟢 Sin detección térmica relevante",
+            "normal"
+        )
+
+    elif temperatura < 37:
+
+        return (
+            "🟡 Actividad térmica moderada",
+            "moderada"
+        )
+
+    elif temperatura < 40:
+
+        return (
+            "🟠 Actividad térmica alta",
+            "alta"
+        )
+
+    else:
+
+        return (
+            "🔴 Fuente térmica intensa",
+            "muy_alta"
+        )
+
+
+# =========================================================
+# HEADER
+# =========================================================
+
+st.title("🌿 TRAILSENSE")
+
+st.caption(
+    "Monitoreo IoT en tiempo real · "
+    "ESP32 → MQTT → EMQX → EMQX Tables"
+)
+
+
+# =========================================================
 # CARGAR DATOS
-# ============================================================
+# =========================================================
 
 try:
+
     df = load_data()
 
 except Exception:
-    st.error("No se pudo conectar con EMQX Tables.")
+
+    st.error(
+        "No se pudo conectar con EMQX Tables."
+    )
 
     st.info(
-        "Revisa los Secrets de Streamlit: host, usuario, contraseña, "
-        "base de datos y puerto 4002."
+        "Revisa los Secrets de Streamlit: "
+        "host, usuario, contraseña, base de datos y puerto 4002."
     )
 
     st.stop()
 
 
 if df.empty:
-    st.warning("No hay datos almacenados todavía.")
+
+    st.warning(
+        "No hay datos almacenados todavía."
+    )
+
     st.stop()
 
 
 latest = df.iloc[-1]
 
 
-# ============================================================
+# =========================================================
 # MODO DE MONITOREO
-# ============================================================
+# =========================================================
 
 st.subheader("🎯 Modo de monitoreo")
 
-mode = st.radio(
-    "Selecciona el objetivo del análisis",
+modo = st.radio(
+    "Selecciona el modo",
     [
         "👤 Presencia / actividad",
         "🌱 Evaluación de terreno",
@@ -223,183 +256,192 @@ mode = st.radio(
 )
 
 
-# ============================================================
-# MODO PRESENCIA / ACTIVIDAD
-# ============================================================
+# =========================================================
+# DATOS ACTUALES
+# =========================================================
 
-if mode == "👤 Presencia / actividad":
+temperatura_ambiente = numero(
+    latest["temperatura_ambiente"]
+)
 
-    threshold = st.slider(
-        "Umbral de actividad",
-        min_value=1,
-        max_value=100,
-        value=20,
-        help="A partir de este nivel se considera actividad potencial.",
+temperatura_detectada = numero(
+    latest["temperatura_maxima"]
+)
+
+temperatura_minima = numero(
+    latest["temperatura_minima"]
+)
+
+actividad = calcular_actividad(
+    temperatura_detectada
+)
+
+
+# =========================================================
+# MODO PRESENCIA
+# =========================================================
+
+if modo == "👤 Presencia / actividad":
+
+    interpretacion, nivel = interpretar_temperatura(
+        temperatura_detectada
     )
 
-    movement = number(latest["movimiento"])
-
-    detected = movement >= threshold
-
-
-    # --------------------------------------------------------
+    # -----------------------------------------------------
     # ESTADO PRINCIPAL
-    # --------------------------------------------------------
+    # -----------------------------------------------------
 
-    if detected:
+    if actividad >= 70:
 
-        st.markdown("""
-        <div class="event-card">
-            <div class="event-title">
-                👤 PRESENCIA / ACTIVIDAD DETECTADA
-            </div>
+        st.error(
+            f"🔴 ACTIVIDAD TÉRMICA ALTA\n\n"
+            f"{interpretacion}"
+        )
 
-            <div class="event-subtitle">
-                El sistema registra actividad por encima
-                del umbral configurado.
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
+    elif actividad >= 30:
+
+        st.warning(
+            f"🟡 ACTIVIDAD TÉRMICA MODERADA\n\n"
+            f"{interpretacion}"
+        )
+
+    elif temperatura_detectada < 30:
+
+        st.info(
+            f"{interpretacion}\n\n"
+            f"La lectura está por debajo del rango "
+            f"de actividad térmica."
+        )
 
     else:
 
-        st.markdown("""
-        <div class="event-card">
-            <div class="event-title">
-                🟢 SIN ACTIVIDAD SIGNIFICATIVA
-            </div>
-
-            <div class="event-subtitle">
-                No se registra actividad por encima
-                del umbral actual.
-            </div>
-        </div>
-        """, unsafe_allow_html=True)
+        st.success(
+            f"🟢 ACTIVIDAD TÉRMICA BAJA\n\n"
+            f"{interpretacion}"
+        )
 
 
-    # --------------------------------------------------------
-    # MÉTRICAS PRINCIPALES
-    # --------------------------------------------------------
+    # -----------------------------------------------------
+    # MÉTRICAS
+    # -----------------------------------------------------
 
     c1, c2, c3, c4 = st.columns(4)
 
+
     c1.metric(
-        "🚶 Nivel de actividad",
-        f"{movement:.1f} %"
+        "🌡️ Temperatura ambiente",
+        f"{temperatura_ambiente:.1f} °C"
     )
+
 
     c2.metric(
-        "🌡️ Temperatura ambiente",
-        f"{number(latest['temperatura_ambiente']):.1f} °C"
+        "🎯 Temperatura detectada",
+        f"{temperatura_detectada:.1f} °C"
     )
 
+
     c3.metric(
-        "🔥 Temperatura máxima",
-        f"{number(latest['temperatura_maxima']):.1f} °C"
+        "📊 Nivel de actividad",
+        f"{actividad:.0f}%"
     )
+
 
     c4.metric(
         "📦 Último paquete",
-        int(latest["id_paquete"])
-        if pd.notna(latest["id_paquete"])
-        else "—"
+        (
+            int(latest["id_paquete"])
+            if pd.notna(latest["id_paquete"])
+            else "—"
+        )
     )
 
 
     st.divider()
 
 
-    # --------------------------------------------------------
+    # =====================================================
     # INTERPRETACIÓN
-    # --------------------------------------------------------
+    # =====================================================
 
-    st.subheader("🔎 ¿Qué está detectando TRAILSENSE?")
-
-    if detected:
-
-        reason1 = "👤 Actividad por encima del umbral"
-
-    else:
-
-        reason1 = "🟢 Actividad por debajo del umbral"
-
-
-    temp_max = number(latest["temperatura_maxima"])
-
-    if temp_max >= 40:
-
-        reason2 = "🔥 Temperatura máxima elevada"
-
-    elif temp_max >= 35:
-
-        reason2 = "🟡 Temperatura moderadamente elevada"
-
-    else:
-
-        reason2 = "🌡️ Temperatura sin anomalía importante"
-
-
-    state = latest["estado"]
-
-    if pd.notna(state):
-
-        try:
-
-            if float(state).is_integer():
-
-                state_text = str(int(state))
-
-            else:
-
-                state_text = str(state)
-
-        except Exception:
-
-            state_text = str(state)
-
-        reason3 = f"⚡ Estado del dispositivo: {state_text}"
-
-    else:
-
-        reason3 = "⚡ Estado no disponible"
-
-
-    r1, r2, r3 = st.columns(3)
-
-    r1.info(reason1)
-    r2.info(reason2)
-    r3.info(reason3)
-
-
-    # --------------------------------------------------------
-    # GRÁFICA DE ACTIVIDAD
-    # --------------------------------------------------------
-
-    st.subheader("📈 Actividad detectada")
-
-    activity_df = df[
-        ["fecha", "movimiento"]
-    ].copy()
-
-    activity_df["movimiento"] = pd.to_numeric(
-        activity_df["movimiento"],
-        errors="coerce"
+    st.subheader(
+        "🔎 ¿Qué está detectando TRAILSENSE?"
     )
 
-    fig_activity = px.line(
-        activity_df,
+
+    a, b, c = st.columns(3)
+
+
+    a.metric(
+        "Temperatura detectada",
+        f"{temperatura_detectada:.1f} °C"
+    )
+
+
+    b.metric(
+        "Temperatura ambiente",
+        f"{temperatura_ambiente:.1f} °C"
+    )
+
+
+    c.metric(
+        "Diferencia térmica",
+        f"{temperatura_detectada - temperatura_ambiente:+.1f} °C"
+    )
+
+
+    st.info(
+        "La temperatura detectada representa la lectura "
+        "térmica más alta registrada por el sistema. "
+        "Una temperatura elevada puede corresponder a "
+        "una persona, animal u otro objeto caliente."
+    )
+
+
+    # =====================================================
+    # NIVEL DE ACTIVIDAD
+    # =====================================================
+
+    st.subheader(
+        "📈 Nivel de actividad térmica"
+    )
+
+
+    actividad_df = df[
+        [
+            "fecha",
+            "temperatura_maxima"
+        ]
+    ].copy()
+
+
+    actividad_df["actividad"] = (
+        actividad_df[
+            "temperatura_maxima"
+        ]
+        .apply(calcular_actividad)
+    )
+
+
+    fig = px.line(
+        actividad_df,
         x="fecha",
-        y="movimiento",
+        y="actividad",
         labels={
             "fecha": "Hora",
-            "movimiento": "Actividad"
+            "actividad": "Nivel de actividad (%)"
         }
     )
 
-    fig_activity.update_layout(
+
+    fig.update_yaxes(
+        range=[0, 100]
+    )
+
+
+    fig.update_layout(
         hovermode="x unified",
         xaxis_title="",
-        yaxis_title="Nivel de actividad",
+        yaxis_title="Actividad (%)",
         margin=dict(
             l=10,
             r=10,
@@ -408,19 +450,23 @@ if mode == "👤 Presencia / actividad":
         )
     )
 
+
     st.plotly_chart(
-        fig_activity,
+        fig,
         use_container_width=True
     )
 
 
-    # --------------------------------------------------------
-    # TEMPERATURA
-    # --------------------------------------------------------
+    # =====================================================
+    # TEMPERATURAS
+    # =====================================================
 
-    st.subheader("🌡️ Condiciones ambientales")
+    st.subheader(
+        "🌡️ Comportamiento térmico"
+    )
 
-    temp_df = df[
+
+    temperatura_df = df[
         [
             "fecha",
             "temperatura_ambiente",
@@ -429,25 +475,41 @@ if mode == "👤 Presencia / actividad":
         ]
     ].copy()
 
-    fig_temp = px.line(
-        temp_df,
+
+    temperatura_df = temperatura_df.rename(
+        columns={
+            "temperatura_ambiente":
+                "Ambiente",
+
+            "temperatura_maxima":
+                "Detectada",
+
+            "temperatura_minima":
+                "Mínima",
+        }
+    )
+
+
+    fig2 = px.line(
+        temperatura_df,
         x="fecha",
         y=[
-            "temperatura_ambiente",
-            "temperatura_maxima",
-            "temperatura_minima"
+            "Ambiente",
+            "Detectada",
+            "Mínima"
         ],
         labels={
             "fecha": "Hora",
-            "value": "Temperatura °C",
+            "value": "Temperatura (°C)",
             "variable": "Medición"
         }
     )
 
-    fig_temp.update_layout(
+
+    fig2.update_layout(
         hovermode="x unified",
         xaxis_title="",
-        yaxis_title="Temperatura °C",
+        yaxis_title="Temperatura (°C)",
         margin=dict(
             l=10,
             r=10,
@@ -456,227 +518,225 @@ if mode == "👤 Presencia / actividad":
         )
     )
 
+
     st.plotly_chart(
-        fig_temp,
+        fig2,
         use_container_width=True
     )
 
 
-# ============================================================
+    # =====================================================
+    # DETECCIÓN DE FRÍO
+    # =====================================================
+
+    if temperatura_detectada < 30:
+
+        st.info(
+            f"❄️ Lectura térmica fría: "
+            f"{temperatura_detectada:.1f} °C.\n\n"
+            "El sistema está observando una superficie "
+            "u objeto con temperatura inferior al rango "
+            "normal de actividad térmica."
+        )
+
+
+# =========================================================
 # MODO TERRENO
-# ============================================================
+# =========================================================
 
 else:
 
-    temp = number(
-        latest["temperatura_ambiente"]
+    st.subheader(
+        "🌱 Evaluación del terreno"
     )
 
-    pt1 = number(
+
+    pt1 = numero(
         latest["pt1"]
     )
 
-    pt2 = number(
+    pt2 = numero(
         latest["pt2"]
     )
 
-    ptmax = number(
+    ptmax = numero(
         latest["pt_max"]
     )
 
 
-    # --------------------------------------------------------
+    # -----------------------------------------------------
     # ÍNDICE EXPERIMENTAL
-    # --------------------------------------------------------
+    # -----------------------------------------------------
 
-    score = 0
+    indice = 0
 
-    reasons = []
+    razones = []
 
 
-    # Temperatura
+    if temperatura_ambiente >= 35:
 
-    if temp >= 35:
+        indice += 25
 
-        score += 25
-
-        reasons.append(
-            "🌡️ Temperatura ambiental elevada"
+        razones.append(
+            "🌡️ Temperatura ambiental elevada."
         )
 
-    elif temp >= 32:
+    elif temperatura_ambiente >= 32:
 
-        score += 10
+        indice += 10
 
-        reasons.append(
-            "🌡️ Temperatura ambiental por encima de lo habitual"
+        razones.append(
+            "🌡️ Temperatura ambiental por encima "
+            "del rango habitual."
         )
 
 
-    # Diferencia entre PT1 y PT2
-
-    difference = abs(
+    diferencia_pt = abs(
         pt1 - pt2
     )
 
-    if difference >= 40:
 
-        score += 40
+    if diferencia_pt >= 40:
 
-        reasons.append(
-            "📊 Diferencia importante entre PT1 y PT2"
+        indice += 40
+
+        razones.append(
+            "📊 Diferencia importante entre PT1 y PT2."
         )
 
-    elif difference >= 20:
+    elif diferencia_pt >= 20:
 
-        score += 20
+        indice += 20
 
-        reasons.append(
-            "📊 Variación entre PT1 y PT2"
+        razones.append(
+            "📊 Variación entre PT1 y PT2."
         )
 
-
-    # Cambios recientes
 
     if len(df) >= 10:
 
-        recent = df.tail(10)
+        recientes = df.tail(10)
 
 
-        recent_temp = pd.to_numeric(
-            recent["temperatura_ambiente"],
-            errors="coerce"
-        ).mean()
+        promedio_temp = (
+            recientes[
+                "temperatura_ambiente"
+            ].mean()
+        )
 
 
-        if (
-            pd.notna(recent_temp)
-            and abs(temp - recent_temp) >= 3
-        ):
-
-            score += 15
-
-            reasons.append(
-                "📈 Cambio reciente de temperatura"
-            )
+        promedio_pt = (
+            recientes[
+                "pt_max"
+            ].mean()
+        )
 
 
-        recent_ptmax = pd.to_numeric(
-            recent["pt_max"],
-            errors="coerce"
-        ).mean()
+        if pd.notna(promedio_temp):
+
+            if abs(
+                temperatura_ambiente -
+                promedio_temp
+            ) >= 3:
+
+                indice += 15
+
+                razones.append(
+                    "📈 Cambio reciente de temperatura."
+                )
 
 
-        if (
-            pd.notna(recent_ptmax)
-            and abs(ptmax - recent_ptmax) >= 20
-        ):
+        if pd.notna(promedio_pt):
 
-            score += 20
+            if abs(
+                ptmax -
+                promedio_pt
+            ) >= 20:
 
-            reasons.append(
-                "📈 Cambio anormal en PT máximo"
-            )
+                indice += 20
+
+                razones.append(
+                    "📈 Cambio reciente en PT máximo."
+                )
 
 
-    score = min(
-        score,
+    indice = min(
+        indice,
         100
     )
 
 
-    # --------------------------------------------------------
-    # ESTADO DEL TERRENO
-    # --------------------------------------------------------
+    # -----------------------------------------------------
+    # RESULTADO
+    # -----------------------------------------------------
 
-    if score >= 70:
+    if indice >= 70:
 
-        condition = "🔴 POSIBLE ANOMALÍA"
+        st.error(
+            f"🔴 POSIBLE ANOMALÍA · "
+            f"Índice {indice}/100"
+        )
 
-        css_class = "danger"
+    elif indice >= 40:
 
-    elif score >= 40:
-
-        condition = "🟡 REVISAR CONDICIONES"
-
-        css_class = "warning"
+        st.warning(
+            f"🟡 REVISAR CONDICIONES · "
+            f"Índice {indice}/100"
+        )
 
     else:
 
-        condition = "🟢 CONDICIONES ESTABLES"
-
-        css_class = ""
-
-
-    st.markdown(
-        f"""
-        <div class="event-card {css_class}">
-
-            <div class="event-title">
-                {condition}
-            </div>
-
-            <div class="event-subtitle">
-                Evaluación experimental basada
-                en las lecturas disponibles.
-            </div>
-
-        </div>
-        """,
-        unsafe_allow_html=True
-    )
+        st.success(
+            f"🟢 CONDICIONES ESTABLES · "
+            f"Índice {indice}/100"
+        )
 
 
-    # --------------------------------------------------------
-    # MÉTRICAS
-    # --------------------------------------------------------
+    # -----------------------------------------------------
+    # SENSORES
+    # -----------------------------------------------------
 
     c1, c2, c3, c4 = st.columns(4)
 
 
     c1.metric(
-        "🌱 Índice de anomalía",
-        f"{score}/100"
+        "🌡️ Temperatura ambiente",
+        f"{temperatura_ambiente:.1f} °C"
     )
 
 
     c2.metric(
-        "🌡️ Temperatura",
-        f"{temp:.1f} °C"
+        "PT1",
+        f"{pt1:.1f}"
     )
 
 
     c3.metric(
-        "📊 PT máximo",
-        f"{ptmax:.1f}"
+        "PT2",
+        f"{pt2:.1f}"
     )
 
 
     c4.metric(
-        "📍 Zona",
-        str(latest["zona"])
-        if pd.notna(latest["zona"])
-        else "—"
+        "PT máximo",
+        f"{ptmax:.1f}"
     )
 
 
-    st.divider()
-
-
-    # --------------------------------------------------------
-    # EXPLICACIÓN
-    # --------------------------------------------------------
+    # -----------------------------------------------------
+    # INDICADORES
+    # -----------------------------------------------------
 
     st.subheader(
-        "🌱 ¿Por qué se generó esta evaluación?"
+        "🔎 Indicadores observados"
     )
 
 
-    if reasons:
+    if razones:
 
-        for reason in reasons:
+        for razon in razones:
 
-            st.info(reason)
+            st.info(razon)
 
     else:
 
@@ -686,46 +746,17 @@ else:
 
 
     st.warning(
-        "Este modo es experimental. Con los sensores actuales "
-        "no se debe afirmar que el sistema detecta lodo o fango "
-        "directamente. Para ello se requiere calibrar PT1, PT2 "
-        "y PT máximo con mediciones reales."
+        "La evaluación de terreno es experimental. "
+        "Los sensores actuales permiten detectar "
+        "cambios en las condiciones, pero no permiten "
+        "afirmar directamente que existe lodo, fango "
+        "o lluvia sin una calibración específica."
     )
 
 
-    # --------------------------------------------------------
-    # SENSORES
-    # --------------------------------------------------------
-
-    st.subheader(
-        "📊 Lecturas de sensores"
-    )
-
-
-    s1, s2, s3 = st.columns(3)
-
-
-    s1.metric(
-        "PT1",
-        f"{pt1:.1f}"
-    )
-
-
-    s2.metric(
-        "PT2",
-        f"{pt2:.1f}"
-    )
-
-
-    s3.metric(
-        "PT máximo",
-        f"{ptmax:.1f}"
-    )
-
-
-    # --------------------------------------------------------
+    # -----------------------------------------------------
     # GRÁFICA PT
-    # --------------------------------------------------------
+    # -----------------------------------------------------
 
     pt_df = df[
         [
@@ -737,19 +768,7 @@ else:
     ].copy()
 
 
-    for col in [
-        "pt1",
-        "pt2",
-        "pt_max"
-    ]:
-
-        pt_df[col] = pd.to_numeric(
-            pt_df[col],
-            errors="coerce"
-        )
-
-
-    fig_pt = px.line(
+    fig3 = px.line(
         pt_df,
         x="fecha",
         y=[
@@ -765,7 +784,7 @@ else:
     )
 
 
-    fig_pt.update_layout(
+    fig3.update_layout(
         hovermode="x unified",
         xaxis_title="",
         yaxis_title="Lectura",
@@ -779,14 +798,14 @@ else:
 
 
     st.plotly_chart(
-        fig_pt,
+        fig3,
         use_container_width=True
     )
 
 
-# ============================================================
+# =========================================================
 # EVENTOS RECIENTES
-# ============================================================
+# =========================================================
 
 st.divider()
 
@@ -795,84 +814,98 @@ st.subheader(
 )
 
 
-recent = df.sort_values(
-    "fecha",
-    ascending=False
-).head(12)
+recientes = (
+    df
+    .sort_values(
+        "fecha",
+        ascending=False
+    )
+    .head(12)
+)
 
 
-for _, row in recent.iterrows():
+for _, row in recientes.iterrows():
 
-    movement = number(
-        row["movimiento"]
+    temperatura = numero(
+        row["temperatura_maxima"]
     )
 
 
-    if pd.notna(row["zona"]):
+    actividad_evento = calcular_actividad(
+        temperatura
+    )
 
-        zone = str(
-            row["zona"]
-        )
+
+    if actividad_evento >= 70:
+
+        icono = "🔴"
+        evento = "Actividad térmica alta"
+
+    elif actividad_evento >= 30:
+
+        icono = "🟡"
+        evento = "Actividad térmica moderada"
+
+    elif temperatura < 30:
+
+        icono = "❄️"
+        evento = "Lectura térmica fría"
 
     else:
 
-        zone = "Zona no definida"
+        icono = "🟢"
+        evento = "Actividad térmica baja"
 
 
     if pd.notna(row["fecha"]):
 
-        time = row["fecha"].strftime(
+        hora = row["fecha"].strftime(
             "%H:%M:%S"
         )
 
     else:
 
-        time = "--:--:--"
-
-
-    if movement >= 20:
-
-        icon = "👤"
-
-        event = "Actividad detectada"
-
-    else:
-
-        icon = "🟢"
-
-        event = "Sin actividad significativa"
+        hora = "--:--:--"
 
 
     st.write(
-        f"{icon} **{event}** · "
-        f"{time} · "
-        f"Actividad: {movement:.1f}% · "
-        f"Zona: {zone}"
+        f"{icono} **{evento}** · "
+        f"{hora} · "
+        f"Temperatura detectada: "
+        f"{temperatura:.1f} °C · "
+        f"Actividad: "
+        f"{actividad_evento:.0f}%"
     )
 
 
-# ============================================================
+# =========================================================
 # DATOS TÉCNICOS
-# ============================================================
+# =========================================================
 
 with st.expander(
     "🔧 Ver datos técnicos"
 ):
 
-    technical = df.sort_values(
-        "fecha",
-        ascending=False
-    ).head(20).copy()
-
-
-    technical["fecha"] = technical[
-        "fecha"
-    ].dt.strftime(
-        "%Y-%m-%d %H:%M:%S"
+    datos = (
+        df
+        .sort_values(
+            "fecha",
+            ascending=False
+        )
+        .head(20)
+        .copy()
     )
 
 
-    technical = technical[
+    datos["fecha"] = (
+        datos["fecha"]
+        .dt.strftime(
+            "%Y-%m-%d %H:%M:%S"
+        )
+    )
+
+
+    datos = datos[
         [
             "fecha",
             "id_paquete",
@@ -884,36 +917,36 @@ with st.expander(
             "pt_max",
             "movimiento",
             "estado",
-            "zona"
+            "zona",
         ]
     ]
 
 
-    technical.columns = [
+    datos.columns = [
         "Fecha",
         "Paquete",
         "Temp. ambiente",
-        "Temp. máxima",
+        "Temp. detectada",
         "Temp. mínima",
         "PT1",
         "PT2",
         "PT max",
-        "Movimiento",
+        "Movimiento original",
         "Estado",
-        "Zona"
+        "Zona",
     ]
 
 
     st.dataframe(
-        technical,
+        datos,
         use_container_width=True,
         hide_index=True
     )
 
 
-# ============================================================
-# PIE
-# ============================================================
+# =========================================================
+# FOOTER
+# =========================================================
 
 st.caption(
     "🌿 TRAILSENSE · Actualización automática cada 10 segundos · "
