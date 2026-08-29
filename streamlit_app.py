@@ -7,6 +7,22 @@ import numpy as np
 import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
+# ==========================
+# PRUEBA DE CONEXIÓN EMQX
+# ==========================
+
+try:
+    db_cfg = st.secrets["database"]
+
+    st.sidebar.success("✅ Secrets encontrados")
+
+    st.sidebar.write("Host:", db_cfg["host"])
+    st.sidebar.write("Puerto:", db_cfg["port"])
+    st.sidebar.write("Base:", db_cfg["database"])
+
+except Exception as e:
+    st.sidebar.error("❌ Error leyendo Secrets")
+    st.sidebar.code(str(e))
 from sqlalchemy import create_engine, text
 from streamlit_autorefresh import st_autorefresh
 
@@ -110,8 +126,20 @@ def secret_section(name):
         return {}
 
 
-db_cfg = secret_section("database")
-mqtt_cfg = secret_section("mqtt")
+db_cfg = {
+    "host": "mfae7071.aka.aws.cloud.emqxables.com",
+    "port": 4002,
+    "database": "public",
+    "username": "HACK",
+    "password": "HACK"
+}
+
+mqtt_cfg = {
+    "host": "z010ec1e.ala.us-east-1.emqxsl.com",
+    "port": 8883,
+    "username": "HACK",
+    "password": "HACK"
+}
 
 
 # ============================================================
